@@ -143,10 +143,11 @@ async function createSession(accessToken, activity) {
   return json;
 }
 
-async function deleteSession(accessToken) {
+async function deleteSession(accessToken, sessionToken) {
   const res = await fetch(`${API}/users/@me/headless-sessions/delete`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${accessToken}` },
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: sessionToken || '' }),
   });
   return res.ok;
 }

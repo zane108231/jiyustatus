@@ -77,7 +77,7 @@ async function stop(discordId) {
   const user = getByDiscordId.get(discordId);
   if (!user) return;
   const token = tokenFor(user);
-  if (token) await discord.deleteSession(token).catch(() => {});
+  if (token) await discord.deleteSession(token, user.session_token).catch(() => {});
   setActive.run({ discord_id: discordId, active: 0, session_token: null, live: 0 });
 }
 
