@@ -111,6 +111,7 @@ ON CONFLICT(discord_id) DO UPDATE SET
   expires_at=@expires_at, scope=@scope, updated_at=unixepoch()
 `);
 const setCard = db.prepare('UPDATE users SET card=@card, updated_at=unixepoch() WHERE discord_id=@discord_id');
+const setTokens = db.prepare('UPDATE users SET access_token=@at, refresh_token=@rt, expires_at=@exp, updated_at=unixepoch() WHERE discord_id=@id');
 const setActive = db.prepare('UPDATE users SET active=@active, session_token=@session_token, live=@live, updated_at=unixepoch() WHERE discord_id=@discord_id');
 const remove = db.prepare('DELETE FROM users WHERE discord_id = ?');
 const allActive = db.prepare('SELECT * FROM users WHERE active = 1');
@@ -139,4 +140,4 @@ try {
 const promoteFirst = db.prepare(`UPDATE users SET role='owner' WHERE role IS NULL`);
 promoteFirst.run();
 
-module.exports = { db, getByDiscordId, upsert, setCard, setActive, remove, allActive, getKv, setKv, dataDir, promoteFirst };
+module.exports = { db, getByDiscordId, upsert, setCard, setTokens, setActive, remove, allActive, getKv, setKv, dataDir, promoteFirst };

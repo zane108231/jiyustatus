@@ -1,5 +1,5 @@
-const { getByDiscordId, setActive, allActive } = require('./db');
-const { decrypt } = require('./crypto');
+const { getByDiscordId, setActive, setTokens, allActive } = require('./db');
+const { decrypt, encrypt } = require('./crypto');
 const discord = require('./discord');
 
 const HEARTBEAT_MS = 15 * 60 * 1000; // sessions expire ~20min
@@ -12,6 +12,25 @@ function parse(user, col) {
 
 function tokenFor(user) {
   try { return decrypt(user.access_token); } catch { return null; }
+}
+
+// returns a valid access token, refreshing via the stored refresh token when near expiry
+async function ensureToken(user) {
+  const now = Math.floor(Date.now() / 1000);
+  const fresh = user.expires_at && user.expires_at - now > 300;
+  if (fresh) return tokenFor(user);
+  if (user.refresh_token) {
+    try {
+      const tok = await discord.refresh(decrypt(user.refresh_token));
+      const at = encrypt(tok.access_token);
+      const rt = tok.refresh_token ? encrypt(tok.refresh_token) : user.refresh_token;
+      const exp = tok.expires_in ? now + tok.expires_in : null;
+      setTokens.run({ id: user.discord_id, at, rt, exp });
+      user.access_token = at; user.refresh_token = rt; user.expires_at = exp;
+      return tok.access_token;
+    } catch { /* fall through to stored token */ }
+  }
+  return tokenFor(user);
 }
 
 // the status that should be live right now (schedule overrides when in window)
@@ -48,7 +67,7 @@ async function push(user, { force = false } = {}) {
   state.lastPush = Date.now();
   state.pending = (async () => {
     try {
-      const token = tokenFor(user);
+      const token = await ensureToken(user);
       if (!token) throw new Error('no token');
       const activity = discord.statusToActivity(liveStatus(user));
       const res = await discord.createSession(token, activity);
@@ -76,7 +95,7 @@ async function stop(discordId) {
   timers.delete(discordId);
   const user = getByDiscordId.get(discordId);
   if (!user) return;
-  const token = tokenFor(user);
+  const token = user ? await ensureToken(user).catch(() => tokenFor(user)) : null;
   if (token) await discord.deleteSession(token, user.session_token).catch(() => {});
   setActive.run({ discord_id: discordId, active: 0, session_token: null, live: 0 });
 }
