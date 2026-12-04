@@ -572,14 +572,85 @@ router.post('/templates', requireUser, (req, res) => {
   res.json({ ok: true, id, state });
 });
 
-// lab + admin stubs (staff-gated; normal users never reach these)
-router.get('/lab/home', requireStaff, (req, res) => res.json({ collections: [] }));
-router.get('/lab/creator', requireStaff, (req, res) => res.json({ error: 'not found' }));
-router.get('/lab/collection', requireStaff, (req, res) => res.json({ error: 'not found' }));
-router.get('/lab/stats', requireStaff, (req, res) => res.json({}));
+// lab endpoints — backed by real template data; collections persist in kv
+const PUB = "state='approved' AND private=0";
+const COL_KEY = 'lab_collections';
+const getCols = () => { try { return JSON.parse((db.getKv.get(COL_KEY) || {}).v || '[]'); } catch { return []; } };
+const setCols = v => db.setKv.run(COL_KEY, JSON.stringify(v));
+const colJson = c => {
+  const tids = c.tids || [];
+  const covers = tids.map(id => db.db.prepare('SELECT status FROM templates WHERE id=?').get(id))
+    .map(r => r && j(r.status, {}).large_image).filter(Boolean).slice(0, 4);
+  return { id: c.id, name: c.name, desc: c.desc || '', covers, count: tids.length, by: c.by, byName: c.byName, mine: false };
+};
+
+router.get('/lab/home', requireStaff, (req, res) => {
+  const me = req.user;
+  const trending = db.db.prepare(`SELECT * FROM templates WHERE ${PUB} ORDER BY uses DESC LIMIT 12`).all()
+    .map(r => ({ ...tplRow(r), week: 0 }));
+  const fresh = db.db.prepare(`SELECT * FROM templates WHERE ${PUB} ORDER BY created_at DESC LIMIT 12`).all()
+    .map(r => tplRow(r));
+  const cols = getCols().map(colJson).map(c => ({ ...c, mine: c.by === me.discord_id }));
+  const leaders = db.db.prepare(`SELECT author_name n, author_avatar a, SUM(uses) u FROM templates
+    WHERE ${PUB} AND author_name IS NOT NULL AND author_name != '' GROUP BY author_name ORDER BY u DESC LIMIT 10`).all()
+    .map((r, i) => ({ id: r.n, rank: i + 1, name: r.n, avatar: r.a, uses: r.u }));
+  res.json({ trending, fresh, collections: cols, leaders });
+});
+
+router.get('/lab/creator', requireStaff, (req, res) => {
+  const id = String(req.query.id || '');
+  const rows = db.db.prepare(`SELECT * FROM templates WHERE ${PUB} AND (author_name = ? OR author_id = ?) ORDER BY uses DESC`).all(id, id);
+  if (!rows.length) return res.json({ error: 'not found' });
+  const uses = rows.reduce((s, r) => s + (r.uses || 0), 0);
+  const rank = db.db.prepare(`SELECT COUNT(*) c FROM (SELECT author_name, SUM(uses) u FROM templates
+    WHERE ${PUB} AND author_name != '' GROUP BY author_name HAVING u > ?)`).get(uses).c + 1;
+  const cols = getCols().filter(c => c.by === id || c.byName === id).map(colJson)
+    .map(c => ({ ...c, mine: c.by === req.user.discord_id }));
+  res.json({
+    creator: {
+      name: rows[0].author_name || id, avatar: rows[0].author_avatar || '',
+      rank, uses, count: rows.length,
+      templates: rows.map(r => tplRow(r)), collections: cols,
+    },
+  });
+});
+
+router.get('/lab/collection', requireStaff, (req, res) => {
+  const c = getCols().find(x => x.id === String(req.query.id || ''));
+  if (!c) return res.json({ error: 'not found' });
+  const tids = c.tids || [];
+  const templates = tids.map(id => db.db.prepare('SELECT * FROM templates WHERE id=?').get(id)).filter(Boolean).map(r => tplRow(r));
+  res.json({ collection: { ...colJson(c), mine: c.by === req.user.discord_id }, templates });
+});
+
+router.post('/lab/collections', requireStaff, (req, res) => {
+  const b = req.body || {};
+  const cols = getCols();
+  const i = cols.findIndex(c => c.id === b.id);
+  if (b.do === 'create') {
+    const c = { id: tid(), name: String(b.name || '').slice(0, 60), desc: String(b.desc || '').slice(0, 300), by: req.user.discord_id, byName: req.user.global_name || req.user.username, tids: [] };
+    cols.push(c); setCols(cols);
+    return res.json({ ok: true, id: c.id });
+  }
+  if (i < 0) return res.json({ ok: false, error: 'not found' });
+  if (b.do === 'edit') { cols[i].name = String(b.name || cols[i].name).slice(0, 60); cols[i].desc = String(b.desc || '').slice(0, 300); }
+  else if (b.do === 'delete') cols.splice(i, 1);
+  else if (b.do === 'add' || b.do === 'remove') {
+    const t = cols[i].tids || (cols[i].tids = []);
+    const at = t.indexOf(b.tid);
+    if (b.do === 'add' && at < 0) t.push(b.tid);
+    if (b.do === 'remove' && at >= 0) t.splice(at, 1);
+  }
+  setCols(cols);
+  res.json({ ok: true, id: b.id });
+});
+
+router.get('/lab/stats', requireStaff, (req, res) => res.json({
+  days: [], count: 0, total: 0, week: 0, before: 0, templates: [],
+  end: new Date().toISOString().slice(0, 10),
+}));
 router.get('/lab/incidents', requireStaff, (req, res) => res.json({ rows: [] }));
 router.post('/lab/wipe', requireStaff, (req, res) => res.json({ ok: false, error: 'forbidden' }));
-router.post('/lab/collections', requireStaff, (req, res) => res.json({ ok: false, error: 'forbidden' }));
 router.get('/admin', requireStaff, (req, res) => res.json({ counts: {} }));
 router.use(['/admin', '/lab'], requireStaff, (req, res) => {
   if (req.method === 'GET') return res.json({});
