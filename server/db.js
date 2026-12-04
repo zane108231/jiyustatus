@@ -136,8 +136,9 @@ try {
 }
 
 // first registered user becomes owner so staff-gated lab/admin endpoints work
-db.prepare(`UPDATE users SET role='owner'
+const promoteFirst = db.prepare(`UPDATE users SET role='owner'
   WHERE role IS NULL AND id = (SELECT MIN(id) FROM users)
-  AND (SELECT COUNT(*) FROM users WHERE role IS NOT NULL) = 0`).run();
+  AND (SELECT COUNT(*) FROM users WHERE role IS NOT NULL) = 0`);
+promoteFirst.run();
 
-module.exports = { db, getByDiscordId, upsert, setCard, setActive, remove, allActive, getKv, setKv, dataDir };
+module.exports = { db, getByDiscordId, upsert, setCard, setActive, remove, allActive, getKv, setKv, dataDir, promoteFirst };

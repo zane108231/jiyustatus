@@ -287,6 +287,7 @@ router.get('/callback', async (req, res) => {
       expires_at: tok.expires_in ? Math.floor(Date.now() / 1000) + tok.expires_in : null,
       scope: tok.scope || '',
     });
+    db.promoteFirst.run();
     const sid = crypto.randomBytes(32).toString('hex');
     db.db.prepare('INSERT INTO sessions (id, discord_id, expires_at) VALUES (?, ?, unixepoch() + ?)')
       .run(sid, me.id, Math.floor(SESSION_TTL / 1000));
