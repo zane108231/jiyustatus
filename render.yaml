@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: discord-status
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: DISCORD_CLIENT_ID
+        sync: false
+      - key: DISCORD_CLIENT_SECRET
+        sync: false
+      - key: ENC_KEY
+        sync: false
+      - key: BASE_URL
+        sync: false
