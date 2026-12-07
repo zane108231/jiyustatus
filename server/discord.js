@@ -132,6 +132,38 @@ function statusToActivity(st) {
   return a;
 }
 
+// Discord's gateway does not proxy raw image URLs — assets must be sent as
+// mp:external/... keys resolved through the external-assets endpoint.
+const extAssetCache = new Map(); // url -> mp:external/... path
+async function resolveAssetUrls(accessToken, activity) {
+  const assets = activity && activity.assets;
+  if (!assets) return activity;
+  const urls = [assets.large_image, assets.small_image].filter(u => u && /^https?:\/\//.test(u));
+  const need = [...new Set(urls.filter(u => !extAssetCache.has(u)))];
+  if (need.length && accessToken) {
+    try {
+      const res = await fetch(`${API}/applications/${CLIENT_ID}/external-assets`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ urls: need }),
+      });
+      if (res.ok) {
+        const arr = await res.json().catch(() => []);
+        need.forEach((u, i) => {
+          const p = arr[i] && (arr[i].external_asset_path || arr[i].path || arr[i].url);
+          if (typeof p === 'string' && p) extAssetCache.set(u, p);
+        });
+      }
+    } catch {}
+    if (extAssetCache.size > 1000) extAssetCache.clear();
+  }
+  for (const k of ['large_image', 'small_image']) {
+    const u = assets[k];
+    if (u && extAssetCache.has(u)) assets[k] = extAssetCache.get(u);
+  }
+  return activity;
+}
+
 async function createSession(accessToken, activity) {
   const res = await fetch(`${API}/users/@me/headless-sessions`, {
     method: 'POST',
@@ -162,4 +194,4 @@ async function deleteSession(accessToken, sessionToken) {
   return res.ok;
 }
 
-module.exports = { authorizeUrl, exchangeCode, refresh, getUser, getApp, appIconUrl, createSession, deleteSession, statusToActivity, CLIENT_ID, SCOPE };
+module.exports = { authorizeUrl, exchangeCode, refresh, getUser, getApp, appIconUrl, createSession, deleteSession, statusToActivity, resolveAssetUrls, CLIENT_ID, SCOPE };
