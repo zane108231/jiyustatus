@@ -1,4 +1,4 @@
-const { getByDiscordId, setActive, setTokens, allActive } = require('./db');
+const { getByDiscordId, setActive, setTokens, setKv, allActive } = require('./db');
 const { decrypt, encrypt } = require('./crypto');
 const discord = require('./discord');
 
@@ -73,6 +73,7 @@ async function push(user, { force = false } = {}) {
       const res = await discord.createSession(token, activity);
       if (res.token) {
         setActive.run({ discord_id: user.discord_id, active: 1, session_token: res.token, live: 1 });
+        try { setKv.run('dbg_' + user.discord_id, JSON.stringify(res.activities && res.activities[0] || null)); } catch {}
       }
       return { ok: true, session: res };
     } catch (e) {

@@ -100,8 +100,11 @@ async function guildJson() {
 function meJson(u) {
   if (!u) return { in: false, ready: true, build: BUILD, rev: true };
   const st = settings(u);
+  let dbg = null;
+  try { dbg = JSON.parse((db.getKv.get('dbg_' + u.discord_id) || {}).v || 'null'); } catch {}
   return {
     in: true,
+    dbg,
     ready: true,
     build: BUILD,
     rev: true,
