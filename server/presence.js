@@ -1,6 +1,7 @@
 const { getByDiscordId, setActive, setTokens, setKv, allActive } = require('./db');
 const { decrypt, encrypt } = require('./crypto');
 const discord = require('./discord');
+const gw = require('./gw');
 
 const HEARTBEAT_MS = 15 * 60 * 1000; // sessions expire ~20min
 const MIN_PUSH_GAP = 5 * 1000;       // discord rate limit
@@ -70,12 +71,20 @@ async function push(user, { force = false } = {}) {
       const token = await ensureToken(user);
       if (!token) throw new Error('no token');
       const activity = discord.statusToActivity(liveStatus(user));
-      const res = await discord.createSession(token, activity);
-      if (res.token) {
-        setActive.run({ discord_id: user.discord_id, active: 1, session_token: res.token, live: 1 });
-        try { setKv.run('dbg_' + user.discord_id, JSON.stringify(res.activities && res.activities[0] || null)); } catch {}
+      try {
+        // primary path: real gateway session (needed for the streaming dot to
+        // show for other users); falls back to a headless session on failure
+        await gw.push(user.discord_id, () => ensureToken(user), activity);
+        setActive.run({ discord_id: user.discord_id, active: 1, session_token: null, live: 1 });
+        return { ok: true, session: { gateway: true } };
+      } catch (gwErr) {
+        const res = await discord.createSession(token, activity);
+        if (res.token) {
+          setActive.run({ discord_id: user.discord_id, active: 1, session_token: res.token, live: 1 });
+          try { setKv.run('dbg_' + user.discord_id, JSON.stringify(res.activities && res.activities[0] || null)); } catch {}
+        }
+        return { ok: true, session: res, gwError: gwErr.message };
       }
-      return { ok: true, session: res };
     } catch (e) {
       if (e.retryAfter) {
         state.lastPush = Date.now() - MIN_PUSH_GAP + e.retryAfter;
@@ -96,6 +105,7 @@ async function stop(discordId) {
   timers.delete(discordId);
   const user = getByDiscordId.get(discordId);
   if (!user) return;
+  gw.disconnect(discordId);
   const token = user ? await ensureToken(user).catch(() => tokenFor(user)) : null;
   if (token) await discord.deleteSession(token, user.session_token).catch(() => {});
   setActive.run({ discord_id: discordId, active: 0, session_token: null, live: 0 });
