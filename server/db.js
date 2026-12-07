@@ -119,7 +119,7 @@ const allActive = db.prepare('SELECT * FROM users WHERE active = 1');
 const getKv = db.prepare('SELECT v FROM kv WHERE k = ?');
 const setKv = db.prepare('INSERT INTO kv (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v');
 
-// seed scraped vyl templates on first boot (fresh deploys have an empty db)
+// seed templates on first boot (fresh deploys have an empty db)
 try {
   const count = db.prepare('SELECT COUNT(*) c FROM templates').get().c;
   if (count === 0) {

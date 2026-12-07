@@ -106,10 +106,16 @@ function statusToActivity(st) {
   };
   if (a.type === 1) {
     a.status_display_type = 0;
-    a.party = { id: 'vyl' + String(st.name || 'stream').slice(0, 60), size: [1, 1] };
+    a.party = { id: 'jiyu' + String(st.name || 'stream').slice(0, 60), size: [1, 1] };
   }
   if (st.details) a.details = st.details;
   if (st.state) a.state = st.state;
+  if (a.type === 1) {
+    // discord doesn't render `name` on streaming cards; the title field is
+    // the first visible line, so map it onto details
+    const d = String(st.name || '').trim() || st.details;
+    if (d) a.details = d; else delete a.details;
+  }
   a.platform = st.platform || 'desktop';
   if (st.url) a.url = st.url;
   const assets = {};
@@ -120,9 +126,9 @@ function statusToActivity(st) {
   if (Object.keys(assets).length) a.assets = assets;
   const btns = (st.buttons || []).filter(b => b && b.label && b.url).slice(0, 2)
     .map(b => ({ label: String(b.label).slice(0, 32), url: b.url }));
-  if (btns.length) a.buttons = btns;
+  if (btns.length && a.type !== 1) a.buttons = btns;
   const ts = statusTimestamps(st);
-  if (ts) a.timestamps = ts;
+  if (ts && a.type !== 1) a.timestamps = ts;
   return a;
 }
 

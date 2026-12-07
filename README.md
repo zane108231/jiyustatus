@@ -1,6 +1,6 @@
 # discord-status
 
-A self-hosted clone of vyl-status-style custom Discord rich presence.
+A self-hosted custom Discord rich presence status site.
 Uses Discord OAuth2 (`openid` + `sdk.social_layer_presence`) and the
 `/users/@me/headless-sessions` API to show a custom "Playing" card on your
 profile — server-side, works on desktop and mobile, no local client needed.

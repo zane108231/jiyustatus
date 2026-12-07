@@ -84,7 +84,7 @@ async function guildJson() {
     app_icon = discord.appIconUrl(app);
   } catch {}
   return {
-    name: 'vyl status',
+    name: 'jiyu status',
     description: 'custom discord status',
     icon: null,
     banner: null,

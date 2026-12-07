@@ -1,6 +1,6 @@
 {
-  "name": "vyl status",
-  "short_name": "vyl status",
+  "name": "jiyu status",
+  "short_name": "jiyu status",
   "description": "put a custom status on your discord profile",
   "start_url": "/",
   "scope": "/",

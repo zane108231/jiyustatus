@@ -20,7 +20,7 @@ app.use('/api', api);
 app.use(api); // /login, /callback at root for oauth redirects
 
 // SPA shell: their index.html with per-request boot JSON injected
-const shellPath = path.join(__dirname, 'vyl_index.html');
+const shellPath = path.join(__dirname, 'shell.html');
 let shellTpl = null;
 function shell() {
   if (!shellTpl) shellTpl = fs.readFileSync(shellPath, 'utf8');
