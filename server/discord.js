@@ -122,11 +122,13 @@ function statusToActivity(st) {
   return a;
 }
 
-async function createSession(accessToken, activity) {
+async function createSession(accessToken, activity, sessionStatus) {
+  const body = { activities: [activity] };
+  if (sessionStatus) body.status = sessionStatus;
   const res = await fetch(`${API}/users/@me/headless-sessions`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ activities: [activity] }),
+    body: JSON.stringify(body),
   });
   const json = await res.json().catch(() => ({}));
   if (res.status === 202) {
