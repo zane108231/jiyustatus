@@ -104,6 +104,10 @@ function statusToActivity(st) {
     type: st.type == null ? 0 : st.type,
     application_id: CLIENT_ID,
   };
+  if (a.type === 1) {
+    a.status_display_type = 0;
+    a.party = { id: 'vyl' + String(st.name || 'stream').slice(0, 60), size: [1, 1] };
+  }
   if (st.details) a.details = st.details;
   if (st.state) a.state = st.state;
   a.platform = st.platform || 'desktop';
@@ -122,13 +126,11 @@ function statusToActivity(st) {
   return a;
 }
 
-async function createSession(accessToken, activity, sessionStatus) {
-  const body = { activities: [activity] };
-  if (sessionStatus) body.status = sessionStatus;
+async function createSession(accessToken, activity) {
   const res = await fetch(`${API}/users/@me/headless-sessions`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ activities: [activity] }),
   });
   const json = await res.json().catch(() => ({}));
   if (res.status === 202) {

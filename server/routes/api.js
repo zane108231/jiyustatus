@@ -163,6 +163,10 @@ function cleanStatus(body) {
   s.details = String(s.details || '').slice(0, 128);
   s.state = String(s.state || '').slice(0, 128);
   s.type = [0, 1, 2, 3, 5].includes(s.type) ? s.type : 0;
+  if (s.type === 1) {
+    if (!s.name.trim()) s.name = 'Twitch';
+    if (!String(s.url || '').trim()) s.url = 'https://twitch.tv/twitch';
+  }
   s.buttons = (Array.isArray(body.buttons) ? body.buttons : [])
     .filter(b => b && String(b.label || '').trim() && String(b.url || '').trim())
     .slice(0, 2)

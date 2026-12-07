@@ -70,14 +70,7 @@ async function push(user, { force = false } = {}) {
       const token = await ensureToken(user);
       if (!token) throw new Error('no token');
       const activity = discord.statusToActivity(liveStatus(user));
-      const wantStatus = activity.type === 1 ? 'streaming' : null;
-      let res;
-      try {
-        res = await discord.createSession(token, activity, wantStatus);
-      } catch (e) {
-        if (!wantStatus || e.retryAfter) throw e;
-        res = await discord.createSession(token, activity);
-      }
+      const res = await discord.createSession(token, activity);
       if (res.token) {
         setActive.run({ discord_id: user.discord_id, active: 1, session_token: res.token, live: 1 });
         try { setKv.run('dbg_' + user.discord_id, JSON.stringify(res.activities && res.activities[0] || null)); } catch {}

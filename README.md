@@ -34,6 +34,12 @@ production). Use a tunnel (cloudflared, ngrok) for local testing.
   with your activity → returns session token, presence goes live
 - heartbeat every 15 min keeps the ~20 min session alive
 - toggle-off / delete → `POST /users/@me/headless-sessions/delete`
+- selecting the Streaming activity defaults its title to `Twitch` and its
+  stream URL to `https://twitch.tv/twitch`. This publishes a type-1 activity;
+  its title, details, state, image, and URL remain customizable. Discord's
+  purple streaming marker comes from the streaming activity type and does not
+  require that Twitch channel to be live. The URL is the destination for the
+  Watch action.
 
 ## api
 
