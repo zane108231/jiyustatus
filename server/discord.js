@@ -136,10 +136,12 @@ function statusToActivity(st) {
 // mp:external/... keys resolved through the external-assets endpoint.
 const extAssetCache = new Map(); // url -> mp:external/... path
 async function resolveAssetUrls(accessToken, activity) {
+  const report = { requested: [], resolved: {}, status: null, error: null };
   const assets = activity && activity.assets;
-  if (!assets) return activity;
+  if (!assets) return { activity, report };
   const urls = [assets.large_image, assets.small_image].filter(u => u && /^https?:\/\//.test(u));
   const need = [...new Set(urls.filter(u => !extAssetCache.has(u)))];
+  report.requested = need;
   if (need.length && accessToken) {
     try {
       const res = await fetch(`${API}/applications/${CLIENT_ID}/external-assets`, {
@@ -147,21 +149,35 @@ async function resolveAssetUrls(accessToken, activity) {
         headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ urls: need }),
       });
+      report.status = res.status;
+      const txt = await res.text();
       if (res.ok) {
-        const arr = await res.json().catch(() => []);
+        let arr = [];
+        try { arr = JSON.parse(txt); } catch {}
         need.forEach((u, i) => {
-          const p = arr[i] && (arr[i].external_asset_path || arr[i].path || arr[i].url);
-          if (typeof p === 'string' && p) extAssetCache.set(u, p);
+          const item = arr.find(x => x && x.url === u) || arr[i] || {};
+          const p = typeof item.external_asset_path === 'string' ? item.external_asset_path.trim() : '';
+          if (!p) {
+            report.error = 'Discord returned no external asset path';
+            return;
+          }
+          const key = p.startsWith('mp:') ? p : `mp:${p.replace(/^\/+/, '')}`;
+          report.resolved[u] = key;
+          extAssetCache.set(u, key);
         });
+      } else {
+        report.error = txt.slice(0, 300);
       }
-    } catch {}
+    } catch (e) {
+      report.error = e.message;
+    }
     if (extAssetCache.size > 1000) extAssetCache.clear();
   }
   for (const k of ['large_image', 'small_image']) {
     const u = assets[k];
-    if (u && extAssetCache.has(u)) assets[k] = extAssetCache.get(u);
+    if (u && extAssetCache.has(u)) { report.resolved[u] = extAssetCache.get(u); assets[k] = extAssetCache.get(u); }
   }
-  return activity;
+  return { activity, report };
 }
 
 async function createSession(accessToken, activity) {

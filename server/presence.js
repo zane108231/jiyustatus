@@ -71,7 +71,8 @@ async function push(user, { force = false } = {}) {
       const token = await ensureToken(user);
       if (!token) throw new Error('no token');
       const activity = discord.statusToActivity(liveStatus(user));
-      await discord.resolveAssetUrls(token, activity);
+      const { report } = await discord.resolveAssetUrls(token, activity);
+      try { setKv.run('dbg_' + user.discord_id, JSON.stringify({ sent: activity, ext: report })); } catch {}
       try {
         // primary path: real gateway session (needed for the streaming dot to
         // show for other users); falls back to a headless session on failure
