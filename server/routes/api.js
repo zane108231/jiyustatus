@@ -781,7 +781,12 @@ router.post('/status/alert', requireUser, (req, res) => {
 
 // ---------- upload ----------
 
-router.post('/upload', requireUser, express.raw({ type: () => true, limit: '8mb' }), (req, res) => {
+const parseImageUpload = express.raw({ type: () => true, limit: '8mb' });
+router.post('/upload', requireUser, (req, res, next) => parseImageUpload(req, res, err => {
+  if (err && err.type === 'entity.too.large') return res.status(413).json({ error: 'too_large' });
+  if (err) return next(err);
+  next();
+}), (req, res) => {
   const mime = req.headers['content-type'] || '';
   const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }[mime];
   if (!ext || !req.body || !req.body.length) return res.status(400).json({ error: 'bad_type' });
