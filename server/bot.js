@@ -83,7 +83,7 @@ async function setup() {
       flip = !flip;
       const n = countActive();
       const text = flip ? `${n} active user${n === 1 ? '' : 's'}` : 'jiyustats';
-      client.user.setActivity(text, { type: ActivityType.Watching }).catch(() => {});
+      try { client.user.setActivity(text, { type: ActivityType.Watching }); } catch {}
     };
     loop();
     setInterval(loop, 10000).unref();
