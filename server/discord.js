@@ -82,17 +82,18 @@ function statusTimestamps(st) {
   const mode = (st && st.tmode) || (st && st.timer ? 'elapsed' : 'off');
   if (mode === 'off') return null;
   const now = Date.now();
-  const sec = ms => Math.floor(ms / 1000);
+  // discord expects unix timestamps in MILLISECONDS — sending seconds makes
+  // the client compute ~56 years of elapsed time
   switch (mode) {
-    case 'elapsed': return { start: sec(st.since || now) };
-    case 'custom': { const s = st.start || now - (st.tlen || 0) * 1000; return { start: sec(s) }; }
-    case 'countdown': { const e = st.end || now + (st.tlen || 0) * 1000; return { end: sec(e) }; }
-    case 'from': return st.at ? { start: sec(st.at) } : null;
-    case 'until': return st.at ? { end: sec(st.at) } : null;
+    case 'elapsed': return { start: st.since || now };
+    case 'custom': { const s = st.start || now - (st.tlen || 0) * 1000; return { start: s }; }
+    case 'countdown': { const e = st.end || now + (st.tlen || 0) * 1000; return { end: e }; }
+    case 'from': return st.at ? { start: st.at } : null;
+    case 'until': return st.at ? { end: st.at } : null;
     case 'clock':
     default: {
       const d = new Date(); d.setHours(0, 0, 0, 0);
-      return { start: sec(d.getTime()) };
+      return { start: d.getTime() };
     }
   }
 }
@@ -106,7 +107,6 @@ function statusToActivity(st) {
   };
   if (a.type === 1) {
     a.status_display_type = 0;
-    a.party = { id: 'jiyu' + String(st.name || 'stream').slice(0, 60), size: [1, 1] };
   }
   if (st.details) a.details = st.details;
   if (st.state) a.state = st.state;
@@ -125,8 +125,11 @@ function statusToActivity(st) {
   if (st.small_text) assets.small_text = st.small_text;
   if (Object.keys(assets).length) a.assets = assets;
   const btns = (st.buttons || []).filter(b => b && b.label && b.url).slice(0, 2)
-    .map(b => ({ label: String(b.label).slice(0, 32), url: b.url }));
-  if (btns.length && a.type !== 1) a.buttons = btns;
+    .map(b => ({ label: String(b.label).slice(0, 32), url: String(b.url).slice(0, 512) }));
+  if (btns.length) {
+    a.buttons = btns;
+    a.metadata = { button_urls: btns.map(b => b.url) };
+  }
   const ts = statusTimestamps(st);
   if (ts && a.type !== 1) a.timestamps = ts;
   return a;
@@ -180,11 +183,14 @@ async function resolveAssetUrls(accessToken, activity) {
   return { activity, report };
 }
 
-async function createSession(accessToken, activity) {
+async function createSession(accessToken, activity, sessionToken) {
+  // passing an existing session token UPDATES that session in place; without
+  // it Discord spawns a new session and the old one keeps its activity alive
+  // for ~20min, which makes presence appear "stuck" on the previous type
   const res = await fetch(`${API}/users/@me/headless-sessions`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ activities: [activity] }),
+    body: JSON.stringify({ activities: [activity], ...(sessionToken ? { token: sessionToken } : {}) }),
   });
   const json = await res.json().catch(() => ({}));
   if (res.status === 202) {

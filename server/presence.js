@@ -58,7 +58,13 @@ function schedLive(sched) {
 
 async function push(user, { force = false } = {}) {
   const state = timers.get(user.discord_id) || {};
-  if (state.pending) return state.pending;
+  if (state.pending) {
+    // a push is already running/deferred — queue one follow-up so the latest
+    // saved status isn't swallowed (fixes "stuck on old activity type")
+    state.queued = true;
+    timers.set(user.discord_id, state);
+    return state.pending;
+  }
   const gap = Date.now() - (state.lastPush || 0);
   if (!force && gap < MIN_PUSH_GAP) {
     state.pending = new Promise((res) => setTimeout(() => { state.pending = null; res(push(user, { force: true })); }, MIN_PUSH_GAP - gap));
@@ -68,25 +74,50 @@ async function push(user, { force = false } = {}) {
   state.lastPush = Date.now();
   state.pending = (async () => {
     try {
+      const st = liveStatus(user);
+      const activity = discord.statusToActivity(st);
+      // hover text is locked to branding for everyone unless unlocked
+      if (!(await require('./hover').canUnlock(user.discord_id).catch(() => false))) {
+        const h = require('./hover');
+        activity.assets = { ...(activity.assets || {}), large_text: h.LOCKED, small_text: h.LOCKED };
+      }
+      // kill any stale gateway session BEFORE anything that can throw —
+      // otherwise a failed push leaves the old streaming activity alive
+      if (activity.type !== 1) gw.disconnect(user.discord_id);
       const token = await ensureToken(user);
       if (!token) throw new Error('no token');
-      const activity = discord.statusToActivity(liveStatus(user));
       const { report } = await discord.resolveAssetUrls(token, activity);
       try { setKv.run('dbg_' + user.discord_id, JSON.stringify({ sent: activity, ext: report })); } catch {}
-      try {
-        // primary path: real gateway session (needed for the streaming dot to
-        // show for other users); falls back to a headless session on failure
-        await gw.push(user.discord_id, () => ensureToken(user), activity);
-        setActive.run({ discord_id: user.discord_id, active: 1, session_token: null, live: 1 });
-        return { ok: true, session: { gateway: true } };
-      } catch (gwErr) {
-        const res = await discord.createSession(token, activity);
-        if (res.token) {
-          setActive.run({ discord_id: user.discord_id, active: 1, session_token: res.token, live: 1 });
-          try { setKv.run('dbg_' + user.discord_id, JSON.stringify(res.activities && res.activities[0] || null)); } catch {}
+      // gateway sessions are required for the purple streaming dot, but user
+      // accounts can't send activity buttons over the gateway — Discord drops
+      // the whole presence update. So: streaming -> gateway, everything else
+      // -> headless session (buttons work there).
+      if (activity.type === 1) {
+        try {
+          await gw.push(user.discord_id, () => ensureToken(user), activity);
+          if (user.session_token) discord.deleteSession(token, user.session_token).catch(() => {});
+          setActive.run({ discord_id: user.discord_id, active: 1, session_token: null, live: 1 });
+          return { ok: true, session: { gateway: true } };
+        } catch (gwErr) {
+          // gateway unavailable -> headless fallback (status works, dot stays green)
         }
-        return { ok: true, session: res, gwError: gwErr.message };
       }
+      let res;
+      if (user.session_token) {
+        try {
+          res = await discord.createSession(token, activity, user.session_token);
+        } catch {
+          res = await discord.createSession(token, activity);
+        }
+      } else {
+        res = await discord.createSession(token, activity);
+      }
+      const newToken = res.token || user.session_token;
+      if (newToken) {
+        setActive.run({ discord_id: user.discord_id, active: 1, session_token: newToken, live: 1 });
+        try { setKv.run('dbg_' + user.discord_id, JSON.stringify(res.activities && res.activities[0] || null)); } catch {}
+      }
+      return { ok: true, session: res };
     } catch (e) {
       if (e.retryAfter) {
         state.lastPush = Date.now() - MIN_PUSH_GAP + e.retryAfter;
@@ -95,6 +126,13 @@ async function push(user, { force = false } = {}) {
     } finally {
       state.pending = null;
       timers.set(user.discord_id, state);
+      if (state.queued) {
+        state.queued = false;
+        // re-fetch: the queued push must use the LATEST saved status, not the
+        // stale user object this invocation was called with
+        const fresh = getByDiscordId.get(user.discord_id) || user;
+        push(fresh).catch(() => {});
+      }
     }
   })();
   timers.set(user.discord_id, state);

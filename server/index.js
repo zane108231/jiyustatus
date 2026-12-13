@@ -49,6 +49,7 @@ app.use(async (req, res, next) => {
 });
 
 require('./presence').resumeAll().catch(() => {});
+require('./bot').setup().catch(() => {});
 
 app.use((req, res) => res.status(404).json({ error: 'not found' }));
 

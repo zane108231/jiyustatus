@@ -18,10 +18,24 @@ function send(client, op, d) {
   }
 }
 
+// Gateway wire format for buttons differs from the headless REST format:
+// buttons = array of label strings, urls in metadata.button_urls (by index).
+function toGatewayActivity(a) {
+  if (!a || !Array.isArray(a.buttons)) return a;
+  const objs = a.buttons.every(b => b && typeof b === 'object');
+  if (!objs) return a;
+  const urls = a.buttons.map(b => b.url);
+  return {
+    ...a,
+    buttons: a.buttons.map(b => b.label),
+    metadata: { ...(a.metadata || {}), button_urls: urls },
+  };
+}
+
 function sendPresence(client) {
   send(client, 3, {
     since: 0,
-    activities: client.activity ? [client.activity] : [],
+    activities: client.activity ? [toGatewayActivity(client.activity)] : [],
     status: 'online',
     afk: false,
   });
@@ -160,8 +174,17 @@ function disconnect(discordId) {
   client.want = false;
   clients.delete(discordId);
   if (client.reconnectTimer) { clearTimeout(client.reconnectTimer); client.reconnectTimer = null; }
+  const ws = client.ws;
+  // explicitly clear presence before closing — Discord does not always reap
+  // the session's activity on socket close alone, which left stale streaming
+  // cards showing after switching to other activity types
+  client.activity = null;
+  if (ws && ws.readyState === WebSocket.OPEN && client.ready) {
+    sendPresence(client);
+  }
   teardownSocket(client);
-  try { if (client.ws) client.ws.close(); } catch {}
+  const t = setTimeout(() => { try { if (ws) ws.close(); } catch {} }, 500);
+  if (t.unref) t.unref();
 }
 
 module.exports = { push, update, isReady, disconnect };

@@ -7,6 +7,8 @@ const { encrypt, decrypt } = require('../crypto');
 const discord = require('../discord');
 const db = require('../db');
 const presence = require('../presence');
+const hover = require('../hover');
+const events = require('../events');
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
 const BUILD = process.env.BUILD || 'clone1';
@@ -123,6 +125,7 @@ function meJson(u) {
     plate: null,
     presence: { found: true, status: 'online', custom: null, badges: [], mobile: false, activities: [] },
     status: statusOf(u),
+    hover: { locked: !hover.unlockedCached(u.discord_id), text: hover.LOCKED, unlocked: hover.unlockedCached(u.discord_id), invite: hover.INVITE },
     sched: schedOf(u),
     slots: st.slots || [],
     cards: st.cards || [],
@@ -195,8 +198,10 @@ async function afterStatusChange(u) {
 
 // ---------- public ----------
 
-router.get('/me', (req, res) => {
-  res.json(meJson(sessionUser(req)));
+router.get('/me', async (req, res) => {
+  const u = sessionUser(req);
+  if (u) await hover.canUnlock(u.discord_id).catch(() => {});
+  res.json(meJson(u));
 });
 
 router.get('/guild', async (req, res) => {
@@ -300,6 +305,7 @@ router.get('/callback', async (req, res) => {
       .run(sid, me.id, Math.floor(SESSION_TTL / 1000));
     res.cookie(SESSION_COOKIE, sid, { httpOnly: true, sameSite: 'lax', maxAge: SESSION_TTL, secure: BASE_URL.startsWith('https') });
     res.clearCookie(STATE_COOKIE);
+    events.emit(`🔑 **${me.global_name || me.username}** (${me.id}) logged in`).catch(() => {});
     res.redirect('/');
   } catch (e) {
     console.error('callback error:', e.message);
@@ -335,10 +341,12 @@ router.post('/save', requireUser, async (req, res) => {
   const u = req.user;
   const s = cleanStatus(req.body || {});
   if (!s.name.trim()) return res.json({ ok: false, error: 'ed.miss.title' });
+  if (!(await hover.canUnlock(u.discord_id).catch(() => false))) { s.large_text = hover.LOCKED; s.small_text = hover.LOCKED; }
   const prev = statusOf(u);
   db.db.prepare('UPDATE users SET status=@s, updated_at=unixepoch() WHERE discord_id=@id')
     .run({ s: JSON.stringify(s), id: u.discord_id });
   pushHist(db.getByDiscordId.get(u.discord_id), prev);
+  events.emit(`💾 **${u.global_name || u.username}** saved a status`).catch(() => {});
   const { live, wait } = await afterStatusChange(db.getByDiscordId.get(u.discord_id));
   const fresh = db.getByDiscordId.get(u.discord_id);
   res.json({ ok: true, status: s, sv: fresh.sv, hist: histOf(fresh), live, wait });
@@ -347,11 +355,13 @@ router.post('/save', requireUser, async (req, res) => {
 router.post('/on', requireUser, async (req, res) => {
   const r = await presence.start(req.user.discord_id);
   if (!r.ok) return res.json({ ok: false, error: r.error });
+  events.emit(`🟢 **${req.user.global_name || req.user.username}** turned status ON`).catch(() => {});
   res.json({ ok: true });
 });
 
 router.post('/off', requireUser, async (req, res) => {
   await presence.stop(req.user.discord_id);
+  events.emit(`⚪ **${req.user.global_name || req.user.username}** turned status OFF`).catch(() => {});
   res.json({ ok: true });
 });
 
@@ -376,6 +386,7 @@ router.post('/schedule', requireUser, async (req, res) => {
     status: b.status ? cleanStatus(b.status) : null,
     live: false,
   };
+  if (sched.status && !(await hover.canUnlock(u.discord_id).catch(() => false))) { sched.status.large_text = hover.LOCKED; sched.status.small_text = hover.LOCKED; }
   sched.live = presence.schedLive(sched);
   db.db.prepare('UPDATE users SET sched=@s, updated_at=unixepoch() WHERE discord_id=@id')
     .run({ s: JSON.stringify(sched), id: u.discord_id });
