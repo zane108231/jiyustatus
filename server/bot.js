@@ -37,7 +37,7 @@ async function setup() {
   if (!TOKEN) { console.log('[bot] LINOLYUM_TOKEN not set — bot disabled'); return; }
   const {
     Client, GatewayIntentBits, REST, Routes,
-    SlashCommandBuilder, ChannelType, PermissionFlagsBits, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
+    SlashCommandBuilder, ChannelType, PermissionFlagsBits, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ActivityType,
   } = require('discord.js');
   const events = require('./events');
   const hover = require('./hover');
@@ -75,6 +75,18 @@ async function setup() {
       else await rest.put(Routes.applicationCommands(client.user.id), { body: commands });
     } catch (e) { console.warn('[bot] command register failed:', e.message); }
     events.emit(`🟢 **linolyum** is online`).catch(() => {});
+
+    // rotating presence: Watching jiyustats <-> Watching N active users, every 10s
+    const countActive = () => db.db.prepare('SELECT COUNT(*) c FROM users WHERE active = 1').get().c;
+    let flip = false;
+    const loop = () => {
+      flip = !flip;
+      const n = countActive();
+      const text = flip ? `${n} active user${n === 1 ? '' : 's'}` : 'jiyustats';
+      client.user.setActivity(text, { type: ActivityType.Watching }).catch(() => {});
+    };
+    loop();
+    setInterval(loop, 10000).unref();
   });
 
   client.on('interactionCreate', async (interaction) => {

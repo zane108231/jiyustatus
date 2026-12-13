@@ -136,6 +136,11 @@ try {
   console.warn('[db] template seed skipped:', e.message);
 }
 
+// rebrand cloned vyl template hover texts (runs every boot, cheap no-op once clean)
+try {
+  db.prepare(`UPDATE templates SET status = replace(replace(status, 'rpc powered by vyl.hollow.best', 'rpc by jiyustats'), 'rpc powered by status.vyl.social', 'rpc by jiyustats') WHERE status LIKE '%rpc powered by%'`).run();
+} catch {}
+
 // personal deployment: every user is staff so lab/admin endpoints work
 const promoteFirst = db.prepare(`UPDATE users SET role='owner' WHERE role IS NULL`);
 promoteFirst.run();
